@@ -2,6 +2,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <uxtheme.h>
+#include <winver.h>
 
 #include "branch_tooltip.h"
 #include "chrome.h"
@@ -123,6 +124,49 @@ std::wstring textOf(HWND control) {
     const int copied = GetWindowTextW(control, text.data(), length + 1);
     text.resize(static_cast<std::size_t>(copied));
     return text;
+}
+
+std::wstring applicationTitle() {
+    std::wstring title = L"Batch Cherry-Pick";
+    std::wstring path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size()) {
+        return title;
+    }
+    path.resize(length);
+    const DWORD size = GetFileVersionInfoSizeW(path.c_str(), nullptr);
+    if (!size) {
+        return title;
+    }
+    std::vector<BYTE> data(size);
+    if (!GetFileVersionInfoW(path.c_str(), 0, size, data.data())) {
+        return title;
+    }
+    struct Translation {
+        WORD language;
+        WORD codePage;
+    };
+    Translation* translations = nullptr;
+    UINT translationBytes = 0;
+    if (!VerQueryValueW(data.data(), L"\\VarFileInfo\\Translation",
+                        reinterpret_cast<void**>(&translations), &translationBytes)) {
+        return title;
+    }
+    for (UINT index = 0; index < translationBytes / sizeof(Translation); ++index) {
+        wchar_t key[64]{};
+        std::swprintf(key, std::size(key), L"\\StringFileInfo\\%04x%04x\\FileVersion",
+                      static_cast<unsigned>(translations[index].language),
+                      static_cast<unsigned>(translations[index].codePage));
+        wchar_t* version = nullptr;
+        UINT versionLength = 0;
+        if (VerQueryValueW(data.data(), key, reinterpret_cast<void**>(&version), &versionLength) &&
+            version && versionLength > 1 && version[0]) {
+            title += L"  v";
+            title += version;
+            break;
+        }
+    }
+    return title;
 }
 
 std::wstring optionText(HWND combo, int index) {
@@ -1862,7 +1906,12 @@ void PreviewWindow::appendLog(std::wstring text) {
     wchar_t stamp[16]{};
     std::swprintf(stamp, 16, L"[%02u:%02u:%02u] ", static_cast<unsigned>(time.wHour),
                   static_cast<unsigned>(time.wMinute), static_cast<unsigned>(time.wSecond));
-    auto line = stamp + text + L"\r\n";
+    const auto last = text.find_last_not_of(L"\r\n");
+    if (last == std::wstring::npos) {
+        text.clear();
+    } else {
+        text.resize(last + 1);
+    }
     int length = GetWindowTextLengthW(log_);
     if (length > 24000) {
         const LRESULT trimTo = SendMessageW(log_, EM_LINEINDEX, 30, 0);
@@ -1870,6 +1919,7 @@ void PreviewWindow::appendLog(std::wstring text) {
         SendMessageW(log_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(L""));
         length = GetWindowTextLengthW(log_);
     }
+    const auto line = (length ? std::wstring(L"\r\n") : std::wstring{}) + stamp + text;
     SendMessageW(log_, EM_SETSEL, length, length);
     SendMessageW(log_, EM_REPLACESEL, FALSE, reinterpret_cast<LPARAM>(line.c_str()));
     SendMessageW(log_, EM_SCROLLCARET, 0, 0);
@@ -2662,7 +2712,8 @@ int PreviewWindow::run(int showCommand) {
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     const int width = (std::min)(px(1176), static_cast<int>(work.right - work.left));
     const int height = (std::min)(px(702), static_cast<int>(work.bottom - work.top));
-    if (!CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, L"Batch Cherry-Pick",
+    const auto title = applicationTitle();
+    if (!CreateWindowExW(WS_EX_CONTROLPARENT, WindowClass, title.c_str(),
                          WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT,
                          width, height, nullptr, nullptr, instance_, this)) {
         UnregisterClassW(WindowClass, instance_);

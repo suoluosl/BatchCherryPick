@@ -30,7 +30,7 @@ $resourceDir = Join-Path $buildDir ('resource-' + [guid]::NewGuid().ToString('N'
 $resource = Join-Path $resourceDir 'app.rc'
 $sources = @((Join-Path $sourceDir 'main.cpp'), (Join-Path $sourceDir 'git.cpp'))
 $definitions = @('UNICODE', '_UNICODE', 'WIN32_LEAN_AND_MEAN', 'NOMINMAX', '_WIN32_WINNT=0x0A00', 'NDEBUG')
-$libraries = @('comctl32', 'ole32', 'shell32', 'shlwapi', 'user32', 'gdi32', 'uxtheme', 'dwmapi', 'uuid')
+$libraries = @('comctl32', 'ole32', 'shell32', 'shlwapi', 'user32', 'gdi32', 'uxtheme', 'dwmapi', 'uuid', 'version')
 
 function Invoke-BuildTool([string]$Executable, [string[]]$Arguments) {
     & $Executable @Arguments
